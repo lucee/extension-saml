@@ -1,0 +1,17 @@
+/dist
+temp
+build
+target
+*.class
+*.classpath
+**/.DS_Store
+.idea/
+.vscode/
+.flattened-pom.xml
+
+# no longer used by the build (Lucee comes from Maven as a provided dependency); kept ignored for old local copies
+source/java/libs/
+# local tool / IDE files
+.github/modernize/
+.claude/
+CLAUDE.md

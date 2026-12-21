@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<languages action="security">
+	<language key="en">
+		<group>Security</group>
+		<title>IDP Configuration</title>
+		<description>SAML identity providers (IdP) available to all applications by name, e.g. InitSAMLAuthRequest({idp:{name:"myidp"}, sp:{name:"mysp"}}). An IdP with the same name defined in an Application.cfc (this.security.samlsettings.idp) takes precedence.</description>
+	</language>
+</languages>

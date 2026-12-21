@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE func-lib PUBLIC "-//Railo//DTD CFML Function Library 1.0//EN"
+	"dtd/web-cfmfunctionlibrary_1_0.dtd">
+<func-lib>
+	<flib-version>1.00</flib-version>
+	<short-name>SAML</short-name>
+	<uri>http://extension.lucee.org/function/saml</uri>
+	<display-name>SAML</display-name>
+	<description>
+		SAML 2.0 Single Sign-On / Single Logout functions.
+	</description>
+
+	<!-- GetSAMLAuthRequest -->
+	<function>
+		<name>GetSAMLAuthRequest</name>
+		<class bundle-name="{bundle-name}" bundle-version="{bundle-version}">org.lucee.extension.saml.function.GetSAMLAuthRequest</class>
+		<keywords>saml,sso,authentication</keywords>
+		<description>Returns the SAML AuthnRequest XML that would be sent to the given identity provider, built from the IdP/SP configuration defined in this.security.samlsettings.</description>
+		<argument>
+			<name>options</name>
+			<type>struct</type>
+			<required>Yes</required>
+			<description>Struct with the keys [idp] and [sp], each a struct with the key [name] (or simply the configuration name as a string), for example {idp:{name:"myidp"}, sp:{name:"mysp"}}.</description>
+		</argument>
+		<return>
+			<type>string</type>
+		</return>
+	</function>
+
+	<!-- InitSAMLAuthRequest -->
+	<function>
+		<name>InitSAMLAuthRequest</name>
+		<class bundle-name="{bundle-name}" bundle-version="{bundle-version}">org.lucee.extension.saml.function.InitSAMLAuthRequest</class>
+		<keywords>saml,sso,authentication,login</keywords>
+		<description>Starts the SAML login: sends the browser to the identity provider (HTTP-Redirect or auto-posted form, depending on the SSO binding of the IdP) and ends the current request.</description>
+		<argument>
+			<name>options</name>
+			<type>struct</type>
+			<required>Yes</required>
+			<description>Struct with the keys [idp] and [sp] ({name:"..."} or the name as string), optional [relayState] (returned unchanged by ProcessSAMLResponse, e.g. the page to show after the login) and [lifetime] (seconds the IdP has to answer, default 600).</description>
+		</argument>
+		<return>
+			<type>void</type>
+		</return>
+	</function>
+
+	<!-- InitSAMLLogoutRequest -->
+	<function>
+		<name>InitSAMLLogoutRequest</name>
+		<class bundle-name="{bundle-name}" bundle-version="{bundle-version}">org.lucee.extension.saml.function.InitSAMLLogoutRequest</class>
+		<keywords>saml,slo,logout</keywords>
+		<description>Starts the SAML Single Logout: sends a LogoutRequest for the current SAML login to the Single Logout URL of the identity provider (HTTP-Redirect or auto-posted form, depending on the SLO binding of the IdP) and ends the current request.</description>
+		<argument>
+			<name>options</name>
+			<type>struct</type>
+			<required>Yes</required>
+			<description>Struct with the keys [idp] and [sp] ({name:"..."} or the name as string), optional [relayState] and [lifetime] (seconds the IdP has to answer, default 600). The user is the one ProcessSAMLResponse authenticated in the current session; without session management pass [nameId] and optionally [nameIdFormat], [sessionIndex] (as returned by ProcessSAMLResponse), [nameIdQualifier] and [spNameIdQualifier].</description>
+		</argument>
+		<return>
+			<type>void</type>
+		</return>
+	</function>
+
+	<!-- GetSAMLLogoutRequest -->
+	<function>
+		<name>GetSAMLLogoutRequest</name>
+		<class bundle-name="{bundle-name}" bundle-version="{bundle-version}">org.lucee.extension.saml.function.GetSAMLLogoutRequest</class>
+		<keywords>saml,slo,logout</keywords>
+		<description>Returns the SAML LogoutRequest XML for the given IdP/SP configurations without sending it: the same message InitSAMLLogoutRequest sends, signed when the SP signs requests and the IdP uses the POST binding for Single Logout. Does not redirect, does not end the request and does not change the session.</description>
+		<argument>
+			<name>options</name>
+			<type>struct</type>
+			<required>Yes</required>
+			<description>Struct with the keys [idp] and [sp] ({name:"..."} or the name as string). The user is the SAML login ProcessSAMLResponse remembered in the current session; to name the user explicitly (e.g. without session management) pass [nameId] and optionally [nameIdFormat], [sessionIndex], [nameIdQualifier] and [spNameIdQualifier].</description>
+		</argument>
+		<return>
+			<type>string</type>
+		</return>
+	</function>
+
+	<!-- IsSAMLLogoutResponse -->
+	<function>
+		<name>IsSAMLLogoutResponse</name>
+		<class bundle-name="{bundle-name}" bundle-version="{bundle-version}">org.lucee.extension.saml.function.IsSAMLLogoutResponse</class>
+		<keywords>saml,slo,logout</keywords>
+		<description>Checks whether the current request carries a SAML 2.0 LogoutResponse in the parameter SAMLResponse (form field for the HTTP-POST binding, URL parameter for the HTTP-Redirect binding). Only the message type is detected: true neither means the logout succeeded nor that the message is authentic. Missing, duplicated, oversized or malformed messages return false.</description>
+		<return>
+			<type>boolean</type>
+		</return>
+	</function>
+
+	<!-- IsSAMLLogoutRequest -->
+	<function>
+		<name>IsSAMLLogoutRequest</name>
+		<class bundle-name="{bundle-name}" bundle-version="{bundle-version}">org.lucee.extension.saml.function.IsSAMLLogoutRequest</class>
+		<keywords>saml,slo,logout</keywords>
+		<description>Checks whether the current request carries a SAML 2.0 LogoutRequest in the parameter SAMLRequest (form field for the HTTP-POST binding, URL parameter for the HTTP-Redirect binding), e.g. an IdP-initiated logout. Only the message type is detected: true does not mean the request is authentic or authorized, and no session is ended. Missing, duplicated, oversized or malformed messages, and requests carrying SAMLRequest and SAMLResponse together, return false.</description>
+		<return>
+			<type>boolean</type>
+		</return>
+	</function>
+
+	<!-- ProcessSAMLResponse -->
+	<function>
+		<name>ProcessSAMLResponse</name>
+		<class bundle-name="{bundle-name}" bundle-version="{bundle-version}">org.lucee.extension.saml.function.ProcessSAMLResponse</class>
+		<keywords>saml,sso,authentication,login</keywords>
+		<description>Validates the SAML response the identity provider sent to the ACS URL (signature, issuer, audience, time window, replay) and returns a struct with the keys AUTHENTICATED, NAMEID, NAMEIDFORMAT, SESSIONINDEX, ATTRIBUTES and RELAYSTATE. Invalid responses throw an exception.</description>
+		<argument>
+			<name>idp</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the IdP configuration.</description>
+		</argument>
+		<argument>
+			<name>sp</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the SP configuration.</description>
+		</argument>
+		<return>
+			<type>struct</type>
+		</return>
+	</function>
+
+	<!-- ProcessSAMLLogoutRequest -->
+	<function>
+		<name>ProcessSAMLLogoutRequest</name>
+		<class bundle-name="{bundle-name}" bundle-version="{bundle-version}">org.lucee.extension.saml.function.ProcessSAMLLogoutRequest</class>
+		<keywords>saml,slo,logout</keywords>
+		<description>Validates the LogoutRequest the identity provider sent to the Single Logout URL of the SP (IdP initiated logout; signature with the configured IdP certificate, issuer, destination, time, replay) and returns a struct with the keys NAMEID, NAMEIDFORMAT, NAMEIDQUALIFIER, NAMEIDSPQUALIFIER, SESSIONINDEX, SESSIONINDEXES, RELAYSTATE and CURRENTSESSION. Invalid requests throw an exception. No session is ended; the application decides.</description>
+		<argument>
+			<name>idp</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the IdP configuration.</description>
+		</argument>
+		<argument>
+			<name>sp</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the SP configuration.</description>
+		</argument>
+		<return>
+			<type>struct</type>
+		</return>
+	</function>
+
+	<!-- SendSAMLLogoutResponse -->
+	<function>
+		<name>SendSAMLLogoutResponse</name>
+		<class bundle-name="{bundle-name}" bundle-version="{bundle-version}">org.lucee.extension.saml.function.SendSAMLLogoutResponse</class>
+		<keywords>saml,slo,logout</keywords>
+		<description>Answers the LogoutRequest that ProcessSAMLLogoutRequest validated in the same request with a LogoutResponse (status Success, InResponseTo = ID of the request), sends it to the logout response URL of the IdP (SLO binding of the IdP, signed when the SP has logoutResponseSigned) and ends the request. Each LogoutRequest can be answered once.</description>
+		<argument>
+			<name>sessionIndex</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>The SESSIONINDEX returned by ProcessSAMLLogoutRequest (empty string when the LogoutRequest has no SessionIndex).</description>
+		</argument>
+		<argument>
+			<name>idp</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the IdP configuration.</description>
+		</argument>
+		<argument>
+			<name>sp</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the SP configuration.</description>
+		</argument>
+		<argument>
+			<name>options</name>
+			<type>struct</type>
+			<required>No</required>
+			<description>Lucee extension: {status: "success" (default) | "failure", statusMessage: "..."}. Use status "failure" when the local logout failed; the IdP then gets the status Responder.</description>
+		</argument>
+		<return>
+			<type>void</type>
+		</return>
+	</function>
+
+	<!-- GenerateSAMLSPMetadata -->
+	<function>
+		<name>GenerateSAMLSPMetadata</name>
+		<class bundle-name="{bundle-name}" bundle-version="{bundle-version}">org.lucee.extension.saml.function.GenerateSAMLSPMetadata</class>
+		<keywords>saml,metadata</keywords>
+		<description>Generates the SAML 2.0 service provider metadata XML (EntityDescriptor) to register with an identity provider.</description>
+		<argument>
+			<name>options</name>
+			<type>struct</type>
+			<required>Yes</required>
+			<description>Either the SP definition inline (keys: entityId, acsURL, sloURL, acsBinding, sloBinding, signRequests, wantAssertionsSigned) or the key [sp] referencing an SP configuration defined in this.security.samlsettings.sp.</description>
+		</argument>
+		<return>
+			<type>string</type>
+		</return>
+	</function>
+
+</func-lib>
