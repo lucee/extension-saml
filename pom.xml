@@ -25,7 +25,7 @@
         <maven.compiler.source>11</maven.compiler.source>
         <maven.compiler.target>11</maven.compiler.target>
         <id>184A3C2B-50FE-49E4-852064C151915EE4</id>
-        <image>https://raw.githubusercontent.com/MitrahSoft/extension-saml/main/source/images/logo.png</image>
+        <image>https://raw.githubusercontent.com/lucee/extension-saml/main/source/images/logo.png</image>
         <buildDate>${maven.build.timestamp}</buildDate>
         <bundlename>org.lucee.saml.extension</bundlename>
         <mvnGroupId>org.lucee</mvnGroupId>
@@ -41,9 +41,9 @@
     </properties>
 
     <scm>
-        <url>https://github.com/MitrahSoft/extension-saml</url>
-        <connection>scm:git:git://github.com/MitrahSoft/extension-saml.git</connection>
-        <developerConnection>scm:git:git@github.com:MitrahSoft/extension-saml.git</developerConnection>
+        <url>https://github.com/lucee/extension-saml</url>
+        <connection>scm:git:git://github.com/lucee/extension-saml.git</connection>
+        <developerConnection>scm:git:git@github.com:lucee/extension-saml.git</developerConnection>
         <tag>${project.version}</tag>
     </scm>
 
@@ -72,7 +72,7 @@
 
     <description>Lucee SAML Extension provides SAML 2.0 Single Sign-On / Single Logout support for Lucee.</description>
 
-    <url>https://github.com/MitrahSoft/extension-saml</url>
+    <url>https://github.com/lucee/extension-saml</url>
 
     <profiles>
         <profile>

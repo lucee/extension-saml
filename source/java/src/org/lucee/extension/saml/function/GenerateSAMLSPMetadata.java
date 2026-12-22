@@ -37,7 +37,8 @@ public final class GenerateSAMLSPMetadata extends BIF implements Function {
 			sp = SPConfig.fromStruct(pc, options, NAME, false);
 		}
 		try {
-			return XMLUtil.toString(SPMetadataBuilder.build(sp), true, true);
+			// a signed document is not indented: added white space would break the signature
+			return XMLUtil.toString(SPMetadataBuilder.build(sp), true, !sp.isSignMetadata());
 		}
 		catch (Exception e) {
 			throw FunctionSupport.toPageException(e);

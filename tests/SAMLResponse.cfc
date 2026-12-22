@@ -20,7 +20,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="saml" {
 				expect( results[ "1" ] ).toInclude( "AUTHENTICATED=true" );
 				expect( results[ "1" ] ).toInclude( "NAMEID=alice" );
 				expect( results[ "1" ] ).toInclude( "SESSIONINDEX=sess-123" );
-				expect( results[ "1" ] ).toInclude( "RELAYSTATE=secure.cfm" );
+				expect( results[ "1" ] ).toInclude( "RELAYSTATE=[secure.cfm]" );
 				expect( results[ "1" ] ).toInclude( '"Role":["admin","user"]' );
 				expect( results[ "1" ] ).toInclude( '"email":"alice@example.com"' );
 			});
@@ -59,6 +59,14 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="saml" {
 
 			it( "returns AUTHENTICATED=false when the IdP did not authenticate the user", function() {
 				expect( results[ "13" ] ).toInclude( "AUTHENTICATED=false" );
+			});
+
+			it( "returns the status of a failed login only from a signed response", function() {
+				// unsigned: anybody could have sent it, nothing of the status is returned
+				expect( results[ "13" ] ).toInclude( "STATUS=[] MESSAGE=[]" );
+				expect( results[ "51" ] ).toInclude( "AUTHENTICATED=false" );
+				expect( results[ "51" ] ).toInclude( "STATUS=[urn:oasis:names:tc:SAML:2.0:status:Responder]" );
+				expect( results[ "51" ] ).toInclude( "RELAYSTATE=[/back.cfm]" );
 			});
 
 			it( "accepts responses where response and assertion are signed", function() {
@@ -106,9 +114,17 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="saml" {
 				}
 			});
 
-			it( "rejects an assertion encrypted for another key", function() {
+			it( "rejects an assertion encrypted for another key with a generic message", function() {
 				expect( results[ "28" ] ).toInclude( "REJECTED" );
+				expect( results[ "28" ] ).toInclude( "the encrypted assertion cannot be decrypted" );
 				expect( results[ "28" ] ).notToInclude( "AUTHENTICATED=true" );
+			});
+
+			it( "accepts AES-CBC only in a signed response and never RSA PKCS##1 v1.5", function() {
+				expect( results[ "52" ] ).toInclude( "REJECTED" );
+				expect( results[ "52" ] ).toInclude( "AES-CBC" );
+				expect( results[ "53" ] ).toInclude( "REJECTED" );
+				expect( results[ "53" ] ).toInclude( "[rsa-1_5]" );
 			});
 
 			it( "rejects a response with an encrypted and a plain assertion", function() {
@@ -130,6 +146,45 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="saml" {
 				// the request is used up (-1), the assertion ID is remembered for replay protection (+1)
 				expect( results[ "34" ] ).toBe( "ADDED=1" );
 				expect( results[ "35" ] ).toInclude( "unknown, expired or was already used" );
+			});
+
+			it( "returns the RelayState stored with the request, not the one in the response", function() {
+				expect( results[ "36" ] ).toInclude( "REJECTED" );
+				expect( results[ "36" ] ).toInclude( "does not match the RelayState of the login request" );
+				expect( results[ "37" ] ).toInclude( "AUTHENTICATED=true" );
+				expect( results[ "37" ] ).toInclude( "RELAYSTATE=[/home.cfm]" );
+			});
+
+			it( "returns the RelayState of an unsolicited response only if it is a relative URL", function() {
+				expect( results[ "12" ] ).toInclude( "RELAYSTATE=[secure.cfm]" );
+				for ( var n in [ "38", "39", "40", "41" ] ) {
+					expect( results[ n ] ).toInclude( "AUTHENTICATED=true", n );
+					expect( results[ n ] ).toInclude( "RELAYSTATE=[]", n );
+				}
+				expect( results[ "42" ] ).toInclude( "RELAYSTATE=[/home.cfm?a=b:c]" );
+			});
+
+			it( "requires an AudienceRestriction for this SP", function() {
+				expect( results[ "43" ] ).toInclude( "no AudienceRestriction" );
+				expect( results[ "44" ] ).toInclude( "no AudienceRestriction" );
+			});
+
+			it( "rejects assertions without expiry or valid for more than 24 hours", function() {
+				expect( results[ "45" ] ).toInclude( "no NotOnOrAfter" );
+				expect( results[ "46" ] ).toInclude( "more than 24 hours" );
+			});
+
+			it( "requires the Recipient of the bearer confirmation", function() {
+				expect( results[ "47" ] ).toInclude( "no Recipient" );
+			});
+
+			it( "requires SAML version 2.0", function() {
+				expect( results[ "48" ] ).toInclude( "unsupported SAML version [1.1]" );
+			});
+
+			it( "requires the Destination of a signed response", function() {
+				expect( results[ "49" ] ).toInclude( "signed but has no Destination" );
+				expect( results[ "50" ] ).toInclude( "AUTHENTICATED=true" );
 			});
 		});
 	}

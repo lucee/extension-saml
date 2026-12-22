@@ -77,6 +77,12 @@ Store*) so all of them share the requests:
 | `cache` | the default object cache of the application (`this.cache.object`), otherwise the server's default object cache |
 | `redis` | the cache the sessions are stored in (`this.sessionStorage`), normally a Redis cache |
 
+With `cache` or `redis`, a login answering a request is used up atomically on every node (the cache's
+`remove` decides which node gets it). The IDs of received messages without a request (IdP initiated
+logins, logout requests of the IdP) are remembered with a check followed by a write, because Lucee's cache
+API has no atomic "add if absent". A replay to the *same* node is always rejected; the same message sent to
+two *different* nodes within the same few milliseconds can be accepted by both.
+
 **Logging**
 
 Rejected messages (invalid signature, wrong issuer, replay, undecodable, ...) are written to the
@@ -98,8 +104,21 @@ result = ProcessSAMLResponse( "myidp", "mysp" );
 if ( result.AUTHENTICATED ) {
 	sessionRotate();
 	session.user = result.NAMEID;
+	location( len( result.RELAYSTATE ) ? result.RELAYSTATE : "/", false );
 }
 ```
+
+`RELAYSTATE` is the `relayState` passed to `InitSAMLAuthRequest`, never the value in the response (a
+different RelayState in the response is rejected). For a login started at the IdP (`idpInitiatedSSO`) there
+is no request: `RELAYSTATE` is the value of the response only if it is a relative URL, otherwise empty.
+
+If the IdP declines the login (status other than Success), `AUTHENTICATED` is false; `STATUSCODE` and
+`STATUSMESSAGE` are only filled when the response is signed.
+
+**Encrypted assertions** are decrypted with the key of the SP keystore (`signKeystorePath`), published as
+encryption key in the SP metadata. Supported: RSA-OAEP key transport and AES-GCM; AES-CBC only when the IdP
+also signs the response (document), since CBC does not protect the ciphertext. RSA PKCS#1 v1.5 is not
+supported.
 
 **logout.cfm**: logs the user out at the IdP.
 

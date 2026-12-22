@@ -33,20 +33,25 @@ public final class SPMetadataBuilder {
 		ed.appendChild(spsso);
 
 		// the certificate the IdP needs to verify what the SP signs (AuthnRequest/LogoutRequest with
-		// signRequests, LogoutResponse with logoutResponseSigned); only the certificate, never the key
-		if (sp.isSignRequests() || sp.isLogoutResponseSigned()) {
-			X509Certificate cert = KeystoreUtil.getSigningKey(sp).certificate;
+		// signRequests, LogoutResponse with logoutResponseSigned, the metadata with signMetadata) and
+		// encrypts assertions for (decrypted with the key of the same keystore); only the certificate,
+		// never the key
+		X509Certificate cert = null;
+		if (sp.hasKeystore() || sp.isSignRequests() || sp.isLogoutResponseSigned() || sp.isSignMetadata()) {
+			cert = KeystoreUtil.getSigningKey(sp).certificate;
 			if (cert == null) throw new IllegalStateException("the keystore of the SP [" + sp.getName() + "] has no certificate for the alias [" + sp.getSignKeystoreAlias() + "]");
-			Element kd = doc.createElementNS(SAMLConstants.NS_METADATA, "md:KeyDescriptor");
-			kd.setAttribute("use", "signing");
-			Element ki = doc.createElementNS(SAMLConstants.NS_DSIG, "ds:KeyInfo");
-			ki.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:ds", SAMLConstants.NS_DSIG);
-			Element data = doc.createElementNS(SAMLConstants.NS_DSIG, "ds:X509Data");
-			Element c = doc.createElementNS(SAMLConstants.NS_DSIG, "ds:X509Certificate");
-			c.setTextContent(Base64.getEncoder().encodeToString(cert.getEncoded()));
-			data.appendChild(c);
-			ki.appendChild(data);
-			kd.appendChild(ki);
+		}
+		if (sp.isSignRequests() || sp.isLogoutResponseSigned() || sp.isSignMetadata()) {
+			spsso.appendChild(keyDescriptor(doc, "signing", cert));
+		}
+		if (cert != null) {
+			Element kd = keyDescriptor(doc, "encryption", cert);
+			// what AssertionDecrypter accepts in any response (AES-CBC only in signed responses, not advertised)
+			for (String alg: ENCRYPTION_METHODS) {
+				Element em = doc.createElementNS(SAMLConstants.NS_METADATA, "md:EncryptionMethod");
+				em.setAttribute("Algorithm", alg);
+				kd.appendChild(em);
+			}
 			spsso.appendChild(kd);
 		}
 
@@ -69,6 +74,29 @@ public final class SPMetadataBuilder {
 		acs.setAttribute("isDefault", "true");
 		spsso.appendChild(acs);
 
+		// enveloped signature as first child of the EntityDescriptor (metadata schema 2.3.2)
+		if (sp.isSignMetadata()) {
+			ed.setAttribute("ID", XMLUtil.newID());
+			ed.setIdAttribute("ID", true);
+			SignatureUtil.signEnvelopedBefore(ed, ed.getFirstChild(), KeystoreUtil.getSigningKey(sp));
+		}
 		return doc;
+	}
+
+	private static final String[] ENCRYPTION_METHODS = { "http://www.w3.org/2009/xmlenc11#aes256-gcm", "http://www.w3.org/2009/xmlenc11#aes128-gcm",
+			"http://www.w3.org/2009/xmlenc11#rsa-oaep", "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p" };
+
+	private static Element keyDescriptor(Document doc, String use, X509Certificate cert) throws Exception {
+		Element kd = doc.createElementNS(SAMLConstants.NS_METADATA, "md:KeyDescriptor");
+		kd.setAttribute("use", use);
+		Element ki = doc.createElementNS(SAMLConstants.NS_DSIG, "ds:KeyInfo");
+		ki.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:ds", SAMLConstants.NS_DSIG);
+		Element data = doc.createElementNS(SAMLConstants.NS_DSIG, "ds:X509Data");
+		Element c = doc.createElementNS(SAMLConstants.NS_DSIG, "ds:X509Certificate");
+		c.setTextContent(Base64.getEncoder().encodeToString(cert.getEncoded()));
+		data.appendChild(c);
+		ki.appendChild(data);
+		kd.appendChild(ki);
+		return kd;
 	}
 }

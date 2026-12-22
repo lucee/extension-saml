@@ -27,24 +27,35 @@ import lucee.runtime.type.Struct;
 /**
  * Validates a SAML 2.0 &lt;samlp:Response&gt; and extracts the authenticated user.
  *
- * Checks: XML well formed without DOCTYPE, unique IDs, Destination = ACS URL, Issuer = IdP entity
- * id, a valid signature of the IdP covering the assertion (assertion signature required when the SP
- * sets wantAssertionsSigned; RSA with SHA-256 or stronger only, like the logout messages), InResponseTo matches a request sent by this server (once, not
- * expired) unless IdP initiated SSO is enabled, subject confirmation (bearer, recipient, validity),
- * conditions (time window, audience = SP entity id).
+ * Checks: XML well formed without DOCTYPE, unique IDs, Version 2.0, Destination = ACS URL (required
+ * when the response is signed), Issuer = IdP entity id, a valid signature of the IdP covering the
+ * assertion (assertion signature required when the SP sets wantAssertionsSigned; RSA with SHA-256 or
+ * stronger only, like the logout messages), InResponseTo matches a request sent by this server (once,
+ * not expired) unless IdP initiated SSO is enabled, a bearer subject confirmation for the ACS URL
+ * (Recipient and NotOnOrAfter required), conditions (time window, an AudienceRestriction with the SP
+ * entity id is required).
+ *
+ * RELAYSTATE: for a response to a request of this server the RelayState stored with the request (a
+ * different RelayState in the response is rejected); for an unsolicited (IdP initiated) response the
+ * RelayState of the response only if it is a relative URL ({@link #safeRelayState}), otherwise "".
+ *
+ * A response with a status other than Success returns AUTHENTICATED=false. Its STATUSCODE and
+ * STATUSMESSAGE are only returned when the response is signed by the IdP, otherwise they are empty
+ * (the reported status is written to the log).
  */
 public final class ResponseProcessor {
 
 	/** tolerated clock difference between IdP and SP */
 	static final long CLOCK_SKEW_SECONDS = 120;
 	private static final String STATUS_SUCCESS = "urn:oasis:names:tc:SAML:2.0:status:Success";
+	private static final String BEARER = "urn:oasis:names:tc:SAML:2.0:cm:bearer";
 
 	private ResponseProcessor() {}
 
 	public static Struct process(String xml, String relayState, IdPConfig idp, SPConfig sp) throws PageException {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		try {
-			return _process(engine, xml, relayState, idp, sp);
+			return _process(engine, xml, relayState == null ? "" : relayState, idp, sp);
 		}
 		catch (PageException pe) {
 			throw pe;
@@ -64,12 +75,13 @@ public final class ResponseProcessor {
 		if (!SAMLConstants.NS_PROTOCOL.equals(response.getNamespaceURI()) || !"Response".equals(response.getLocalName())) {
 			throw new SecurityException("expected a samlp:Response but got [" + response.getNodeName() + "]");
 		}
+		checkVersion(response, "response");
 
 		Struct result = engine.getCreationUtil().createStruct();
 		result.setEL("AUTHENTICATED", Boolean.FALSE);
-		result.setEL("RELAYSTATE", relayState == null ? "" : relayState);
+		result.setEL("RELAYSTATE", "");
 
-		// Destination
+		// Destination (required for a signed response, bindings 3.5.5.2, checked below)
 		String destination = response.getAttribute("Destination");
 		if (!destination.isEmpty() && !destination.equals(sp.getAcsUrl())) {
 			throw new SecurityException("the response is addressed to [" + destination + "], but the ACS URL of the SP [" + sp.getName() + "] is [" + sp.getAcsUrl() + "]");
@@ -81,26 +93,41 @@ public final class ResponseProcessor {
 
 		String inResponseTo = response.getAttribute("InResponseTo");
 
+		// signature of the response, checked before anything of the message is used (status, encrypted assertion)
+		if (idp.getSignCertificate() == null) {
+			throw new SecurityException("the IdP [" + idp.getName() + "] has no signing certificate configured, the response cannot be verified");
+		}
+		boolean responseSigned = SignatureUtil.verifyEnveloped(response, idp.getSignCertificate(), true);
+		if (responseSigned && destination.isEmpty()) {
+			throw new SecurityException("the response is signed but has no Destination, the IdP must set it to the ACS URL [" + sp.getAcsUrl() + "]");
+		}
+
 		// Status
 		Element status = child(response, SAMLConstants.NS_PROTOCOL, "Status");
 		Element statusCode = status == null ? null : child(status, SAMLConstants.NS_PROTOCOL, "StatusCode");
 		String code = statusCode == null ? "" : statusCode.getAttribute("Value");
-		result.setEL("STATUSCODE", code);
 		if (!STATUS_SUCCESS.equals(code)) {
 			// the IdP did not authenticate the user (cancelled, denied, ...): not an attack, AUTHENTICATED=false
 			Element sub = statusCode == null ? null : child(statusCode, SAMLConstants.NS_PROTOCOL, "StatusCode");
 			Element msg = status == null ? null : child(status, SAMLConstants.NS_PROTOCOL, "StatusMessage");
-			result.setEL("STATUSMESSAGE", (sub != null ? sub.getAttribute("Value") + " " : "") + (msg != null ? msg.getTextContent() : ""));
-			SAMLLog.notAuthenticated(idp.getName(), sp.getName(), code + (sub != null ? " / " + sub.getAttribute("Value") : ""));
+			String reported = code + (sub != null ? " / " + sub.getAttribute("Value") : "");
+			if (responseSigned) {
+				result.setEL("STATUSCODE", code);
+				result.setEL("STATUSMESSAGE", (sub != null ? sub.getAttribute("Value") + " " : "") + (msg != null ? msg.getTextContent() : ""));
+				// the answer to a request of this server uses it up and returns its RelayState
+				RequestStore.Entry req = inResponseTo.isEmpty() ? null : RequestStore.of(sp).consume(inResponseTo, RequestStore.TYPE_AUTHN, idp.getName(), sp.getName());
+				if (req != null) result.setEL("RELAYSTATE", req.relayState);
+			}
+			else {
+				// anybody can send an unsigned status: nothing of it is returned
+				result.setEL("STATUSCODE", "");
+				result.setEL("STATUSMESSAGE", "");
+				reported += " (unsigned response, the status is not returned)";
+			}
+			SAMLLog.notAuthenticated(idp.getName(), sp.getName(), reported);
 			return result;
 		}
-
-		// signatures
-		if (idp.getSignCertificate() == null) {
-			throw new SecurityException("the IdP [" + idp.getName() + "] has no signing certificate configured, the response cannot be verified");
-		}
-		// the response signature is checked before decryption, it covers the EncryptedAssertion
-		boolean responseSigned = SignatureUtil.verifyEnveloped(response, idp.getSignCertificate(), true);
+		result.setEL("STATUSCODE", code);
 
 		// exactly one assertion, decrypted with the private key of the SP when the IdP encrypts it
 		Element assertion;
@@ -109,7 +136,11 @@ public final class ResponseProcessor {
 			if (!children(response, SAMLConstants.NS_ASSERTION, "Assertion").isEmpty()) {
 				throw new SecurityException("the response contains an encrypted and a plain assertion");
 			}
-			assertion = AssertionDecrypter.decrypt(encrypted, KeystoreUtil.getSigningKey(sp).privateKey);
+			if (children(response, SAMLConstants.NS_ASSERTION, "EncryptedAssertion").size() != 1) {
+				throw new SecurityException("the response must contain exactly one assertion");
+			}
+			// AES-CBC only with a verified response signature (it covers the EncryptedAssertion)
+			assertion = AssertionDecrypter.decrypt(encrypted, KeystoreUtil.getSigningKey(sp).privateKey, responseSigned);
 			registerIds(assertion, ids);
 		}
 		else {
@@ -123,12 +154,19 @@ public final class ResponseProcessor {
 			throw new SecurityException("the assertion is not signed, but the SP [" + sp.getName()
 					+ "] has [Want Assertions Signed] enabled. Enable [Sign assertions] for the client at the IdP or disable [Want Assertions Signed]");
 		}
+		checkVersion(assertion, "assertion");
 
 		// request this response answers (replay protection), checked after the signature so forged
 		// responses cannot consume pending requests
 		if (inResponseTo.isEmpty()) {
 			if (!sp.isIdpInitiatedSSO()) throw new SecurityException(
 					"the response was not requested by this server (no InResponseTo), enable [IdP Initiated SSO] for the SP [" + sp.getName() + "] to accept logins started at the IdP");
+			// nothing was sent: the RelayState is chosen by whoever started the login, only a relative URL is returned
+			String safe = safeRelayState(relayState);
+			if (!safe.equals(relayState)) {
+				SAMLLog.rejected("RelayState of an unsolicited login response", idp.getName(), sp.getName(), "not a relative URL, RELAYSTATE is returned empty");
+			}
+			result.setEL("RELAYSTATE", safe);
 		}
 		else {
 			// only a pending login request of this IdP/SP is used up; a request of another IdP/SP stays valid
@@ -136,6 +174,12 @@ public final class ResponseProcessor {
 			if (req == null) {
 				throw new SecurityException("the response answers the request [" + inResponseTo + "], which is unknown, expired or was already used (or belongs to another IdP/SP)");
 			}
+			// the IdP must return the RelayState unchanged (bindings 3.4.3 / 3.5.3); the value sent is returned,
+			// so a changed value cannot redirect the user anywhere else
+			if (!relayState.isEmpty() && !relayState.equals(req.relayState)) {
+				throw new SecurityException("the RelayState of the response does not match the RelayState of the login request");
+			}
+			result.setEL("RELAYSTATE", req.relayState);
 		}
 
 		// assertion issuer
@@ -150,20 +194,28 @@ public final class ResponseProcessor {
 		if (subject == null) throw new SecurityException("the assertion has no Subject");
 		Element nameId = child(subject, SAMLConstants.NS_ASSERTION, "NameID");
 		if (nameId == null) throw new SecurityException("the assertion has no NameID (encrypted NameIDs are not supported yet)");
-		checkSubjectConfirmation(subject, sp, inResponseTo, now);
+		Instant expires = checkSubjectConfirmation(subject, sp, inResponseTo, now);
 
-		// conditions
+		// conditions: the audience is required (web browser SSO profile 4.1.4.2), so an assertion the IdP
+		// issued for another SP is never accepted
 		Element conditions = child(assertion, SAMLConstants.NS_ASSERTION, "Conditions");
-		if (conditions != null) {
-			checkTime(conditions, now);
-			List<Element> restrictions = children(conditions, SAMLConstants.NS_ASSERTION, "AudienceRestriction");
-			for (Element restriction: restrictions) {
-				boolean found = false;
-				for (Element audience: children(restriction, SAMLConstants.NS_ASSERTION, "Audience")) {
-					if (audience.getTextContent().trim().equals(sp.getEntityId())) found = true;
-				}
-				if (!found) throw new SecurityException("the assertion is not for this SP, the audience does not contain [" + sp.getEntityId() + "]");
+		if (conditions == null) throw new SecurityException("the assertion has no Conditions, an AudienceRestriction with [" + sp.getEntityId() + "] is required");
+		checkTime(conditions, now);
+		List<Element> restrictions = children(conditions, SAMLConstants.NS_ASSERTION, "AudienceRestriction");
+		if (restrictions.isEmpty()) throw new SecurityException("the assertion has no AudienceRestriction, an Audience with [" + sp.getEntityId() + "] is required");
+		for (Element restriction: restrictions) {
+			boolean found = false;
+			for (Element audience: children(restriction, SAMLConstants.NS_ASSERTION, "Audience")) {
+				if (audience.getTextContent().trim().equals(sp.getEntityId())) found = true;
 			}
+			if (!found) throw new SecurityException("the assertion is not for this SP, the audience does not contain [" + sp.getEntityId() + "]");
+		}
+
+		// the assertion ID is remembered at most MAX_REPLAY_SECONDS, the assertion must not be accepted for
+		// longer (it is accepted until the bearer NotOnOrAfter plus clock skew at the latest)
+		long lifetime = replayLifetime(assertion, now);
+		if (expires.getEpochSecond() - now.getEpochSecond() + CLOCK_SKEW_SECONDS > MAX_REPLAY_SECONDS) {
+			throw new SecurityException("the assertion is valid for more than 24 hours, the IdP must use a shorter NotOnOrAfter");
 		}
 
 		// session index
@@ -200,7 +252,7 @@ public final class ResponseProcessor {
 		// which have no request to use up, and a second line of defense for solicited ones
 		String assertionId = assertion.getAttribute("ID").trim();
 		if (assertionId.isEmpty()) throw new SecurityException("the assertion has no ID");
-		if (!RequestStore.of(sp).registerReceived("assertion", idp.getName(), sp.getName(), assertionId, replayLifetime(assertion, now))) {
+		if (!RequestStore.of(sp).registerReceived("assertion", idp.getName(), sp.getName(), assertionId, lifetime)) {
 			throw new SecurityException("the assertion [" + assertionId + "] was already used (replay)");
 		}
 
@@ -213,7 +265,36 @@ public final class ResponseProcessor {
 		return result;
 	}
 
-	/** most seconds an assertion ID is remembered for replay protection */
+	/**
+	 * The RelayState of an unsolicited response if it is a relative URL (a path like "/home.cfm" or
+	 * "home.cfm?x=1"), otherwise "": no scheme, not protocol relative ("//host"), no backslash, no
+	 * control characters or surrounding white space. Safe to pass to location().
+	 */
+	public static String safeRelayState(String relayState) {
+		if (relayState == null || relayState.isEmpty()) return "";
+		if (!relayState.equals(relayState.trim())) return "";
+		for (int i = 0; i < relayState.length(); i++) {
+			char c = relayState.charAt(i);
+			if (c < 0x20 || c == 0x7f || c == '\\') return "";
+		}
+		if (relayState.startsWith("//")) return "";
+		// a ":" before the first "/", "?" or "#" is a scheme (https:, javascript:, ...)
+		int end = relayState.length();
+		for (char c: new char[] { '/', '?', '#' }) {
+			int i = relayState.indexOf(c);
+			if (i >= 0 && i < end) end = i;
+		}
+		if (relayState.substring(0, end).indexOf(':') >= 0) return "";
+		return relayState;
+	}
+
+	private static void checkVersion(Element el, String what) {
+		if (!"2.0".equals(el.getAttribute("Version"))) {
+			throw new SecurityException("unsupported SAML version [" + el.getAttribute("Version") + "] of the " + what + ", expected [2.0]");
+		}
+	}
+
+	/** most seconds an assertion ID is remembered for replay protection (and an assertion may be valid) */
 	private static final long MAX_REPLAY_SECONDS = 24 * 3600;
 
 	/**
@@ -241,20 +322,48 @@ public final class ResponseProcessor {
 		return Math.max(60, Math.min(MAX_REPLAY_SECONDS, seconds));
 	}
 
-	private static void checkSubjectConfirmation(Element subject, SPConfig sp, String inResponseTo, Instant now) {
+	/**
+	 * a bearer confirmation for the ACS URL (web browser SSO profile 4.1.4.2: Recipient and
+	 * NotOnOrAfter are required), InResponseTo (if set) must match the response
+	 *
+	 * @return the NotOnOrAfter of the valid confirmation
+	 */
+	private static Instant checkSubjectConfirmation(Element subject, SPConfig sp, String inResponseTo, Instant now) {
+		String problem = "no bearer SubjectConfirmation";
 		for (Element sc: children(subject, SAMLConstants.NS_ASSERTION, "SubjectConfirmation")) {
-			if (!"urn:oasis:names:tc:SAML:2.0:cm:bearer".equals(sc.getAttribute("Method"))) continue;
+			if (!BEARER.equals(sc.getAttribute("Method"))) continue;
 			Element data = child(sc, SAMLConstants.NS_ASSERTION, "SubjectConfirmationData");
-			if (data == null) continue;
+			if (data == null) {
+				problem = "no SubjectConfirmationData";
+				continue;
+			}
 			String recipient = data.getAttribute("Recipient");
-			if (!recipient.isEmpty() && !recipient.equals(sp.getAcsUrl())) continue;
+			if (recipient.isEmpty()) {
+				problem = "no Recipient";
+				continue;
+			}
+			if (!recipient.equals(sp.getAcsUrl())) {
+				problem = "the recipient is [" + recipient + "]";
+				continue;
+			}
 			String irt = data.getAttribute("InResponseTo");
-			if (!irt.isEmpty() && !irt.equals(inResponseTo)) continue;
+			if (!irt.isEmpty() && !irt.equals(inResponseTo)) {
+				problem = "InResponseTo does not match";
+				continue;
+			}
 			String notOnOrAfter = data.getAttribute("NotOnOrAfter");
-			if (!notOnOrAfter.isEmpty() && !now.isBefore(Instant.parse(notOnOrAfter).plusSeconds(CLOCK_SKEW_SECONDS))) continue;
-			return; // valid bearer confirmation
+			if (notOnOrAfter.isEmpty()) {
+				problem = "no NotOnOrAfter (an assertion without expiry is not accepted)";
+				continue;
+			}
+			Instant expires = Instant.parse(notOnOrAfter);
+			if (!now.isBefore(expires.plusSeconds(CLOCK_SKEW_SECONDS))) {
+				problem = "it expired (NotOnOrAfter " + notOnOrAfter + ")";
+				continue;
+			}
+			return expires; // valid bearer confirmation
 		}
-		throw new SecurityException("the assertion has no valid bearer subject confirmation for the ACS URL [" + sp.getAcsUrl() + "] (wrong recipient or expired)");
+		throw new SecurityException("the assertion has no valid bearer subject confirmation for the ACS URL [" + sp.getAcsUrl() + "]: " + problem);
 	}
 
 	private static void checkTime(Element conditions, Instant now) {

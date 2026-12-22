@@ -1,7 +1,6 @@
 name: Java CI
 
-# NOTE: publishing is currently turned off (DO_DEPLOY: 'false' in the build job), so every run only builds and tests.
-# The notes below describe what happens once it is turned back on.
+# Every branch and pull request builds and tests. Only these runs publish (DO_DEPLOY in the build job):
 # Push to main publishes a new numbered -SNAPSHOT to the Central snapshot repository and maven.lucee-services.com.
 # A manual run with deploy ticked publishes the next build number with the chosen qualifier:
 #   release (no qualifier): Maven Central and maven.lucee-services.com, plus a GitHub release
@@ -39,11 +38,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # Publishing is OFF while the extension is developed outside the Lucee organisation:
-      # publishing to Maven Central as org.lucee and to Lucee's S3 needs Lucee's credentials.
-      # Every run only builds and tests. When the extension moves to Lucee, restore:
-      # DO_DEPLOY: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-      DO_DEPLOY: 'false'
+      # publish only for a push to main or a manual run with deploy ticked (same rule as lucee/extension-redis);
+      # without the deploy secrets (forks) the "Resolve next revision" step keeps it a test-only run
+      DO_DEPLOY: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       QUALIFIER_INPUT: ${{ inputs.qualifier || 'pom' }}
     outputs:
       version: ${{ steps.extract-version.outputs.VERSION }}

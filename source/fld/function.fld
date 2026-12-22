@@ -37,7 +37,7 @@
 			<name>options</name>
 			<type>struct</type>
 			<required>Yes</required>
-			<description>Struct with the keys [idp] and [sp] ({name:"..."} or the name as string), optional [relayState] (returned unchanged by ProcessSAMLResponse, e.g. the page to show after the login) and [lifetime] (seconds the IdP has to answer, default 600).</description>
+			<description>Struct with the keys [idp] and [sp] ({name:"..."} or the name as string), optional [relayState] (e.g. the page to show after the login: stored with the request and returned as RELAYSTATE by ProcessSAMLResponse, a different RelayState in the response is rejected) and [lifetime] (seconds the IdP has to answer, default 600).</description>
 		</argument>
 		<return>
 			<type>void</type>

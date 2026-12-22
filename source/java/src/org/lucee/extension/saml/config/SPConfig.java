@@ -23,9 +23,11 @@ import lucee.runtime.type.Struct;
  *   signRequests: false,
  *   wantAssertionsSigned: true,
  *   logoutResponseSigned: false,
- *   signKeystorePath: "",         // required when signRequests or logoutResponseSigned is true
+ *   signKeystorePath: "",         // required when signRequests, logoutResponseSigned or signMetadata is true,
+ *                                 // also the key encrypted assertions are decrypted with
  *   signKeystorePassword: "",
  *   signKeystoreAlias: "",
+ *   signMetadata: false,          // sign the metadata of GenerateSAMLSPMetadata with the keystore
  *   requestStore: "default"       // default | cache | redis
  * }
  * </pre>
@@ -49,10 +51,11 @@ public final class SPConfig {
 	private final String signKeystoreAlias;
 	private final String requestStore;
 	private final boolean idpInitiatedSSO;
+	private final boolean signMetadata;
 
 	private SPConfig(String name, String description, boolean idpInitiatedSSO, String entityId, String acsUrl, Binding acsBinding, String sloUrl, Binding sloBinding,
 			boolean signRequests, boolean wantAssertionsSigned, boolean logoutResponseSigned, String signKeystorePath, String signKeystorePassword, String signKeystoreAlias,
-			String requestStore) {
+			String requestStore, boolean signMetadata) {
 		this.name = name;
 		this.description = description;
 		this.idpInitiatedSSO = idpInitiatedSSO;
@@ -68,6 +71,7 @@ public final class SPConfig {
 		this.signKeystorePassword = signKeystorePassword;
 		this.signKeystoreAlias = signKeystoreAlias;
 		this.requestStore = requestStore;
+		this.signMetadata = signMetadata;
 	}
 
 	/**
@@ -91,6 +95,7 @@ public final class SPConfig {
 		String ksPath = r.string(null, "signKeystorePath");
 		String ksPassword = r.string(null, "signKeystorePassword");
 		String ksAlias = r.string(null, "signKeystoreAlias");
+		boolean signMetadata = r.bool(false, "signMetadata");
 
 		String requestStore = r.string("default", "requestStore").toLowerCase();
 		boolean validStore = false;
@@ -100,8 +105,8 @@ public final class SPConfig {
 		if (!validStore) throw r.error("invalid value [" + requestStore + "] for setting [requestStore], valid values are [default, cache, redis]");
 
 		// signing needs a keystore
-		if (signRequests || logoutResponseSigned) {
-			String reason = signRequests ? "signRequests" : "logoutResponseSigned";
+		if (signRequests || logoutResponseSigned || signMetadata) {
+			String reason = signRequests ? "signRequests" : logoutResponseSigned ? "logoutResponseSigned" : "signMetadata";
 			if (Util.isEmpty(ksPath)) throw r.error("the setting [signKeystorePath] is required when [" + reason + "] is true");
 			if (ksPassword == null) throw r.error("the setting [signKeystorePassword] is required when [" + reason + "] is true");
 			if (Util.isEmpty(ksAlias)) throw r.error("the setting [signKeystoreAlias] is required when [" + reason + "] is true");
@@ -116,7 +121,7 @@ public final class SPConfig {
 		}
 
 		return new SPConfig(name, description, idpInitiatedSSO, entityId, acsUrl, acsBinding, sloUrl, sloBinding, signRequests, wantAssertionsSigned, logoutResponseSigned, ksPath, ksPassword, ksAlias,
-				requestStore);
+				requestStore, signMetadata);
 	}
 
 	public String getName() {
@@ -177,5 +182,14 @@ public final class SPConfig {
 
 	public String getRequestStore() {
 		return requestStore;
+	}
+
+	public boolean isSignMetadata() {
+		return signMetadata;
+	}
+
+	/** true if a keystore is configured (signing, decryption of encrypted assertions) */
+	public boolean hasKeystore() {
+		return !Util.isEmpty(signKeystorePath);
 	}
 }

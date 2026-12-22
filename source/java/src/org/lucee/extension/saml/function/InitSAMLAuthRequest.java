@@ -72,8 +72,9 @@ public final class InitSAMLAuthRequest extends BIF implements Function {
 			else {
 				target = FunctionSupport.redirectURL(idp.getSsoUrl(), "SAMLRequest", SAMLEncoding.deflateBase64(XMLUtil.toString(doc, false, false)), relayState, key);
 			}
-			// remembered for ProcessSAMLResponse (InResponseTo)
-			RequestStore.of(sp).put(id, idp.getName(), sp.getName(), lifetime);
+			// remembered for ProcessSAMLResponse (InResponseTo); the RelayState sent is the one it returns,
+			// so a RelayState changed on the way back cannot redirect the user elsewhere
+			RequestStore.of(sp).put(RequestStore.TYPE_AUTHN, id, idp.getName(), sp.getName(), lifetime, relayState, null);
 		}
 		catch (PageException pe) {
 			throw pe;

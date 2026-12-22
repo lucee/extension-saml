@@ -13,14 +13,12 @@
 		v.metadataXML = req.rawxml ?: "";
 		v.metadataURL = req.url ?: "";
 		v.signRequests = structKeyExists( req, "signrequests" );
-		v.encryptRequests = structKeyExists( req, "encryptrequests" );
 		isNew = !len( req.oldname ?: "" );
 	}
 	else {
 		v = {
 			name: stored.name ?: "",
 			description: stored.description ?: "",
-			refreshinterval: stored.refreshInterval ?: "1,0,0,0",
 			configtype: stored.configType ?: "url",
 			metadataURL: stored.metadataURL ?: "",
 			metadataXML: stored.metadataXML ?: "",
@@ -31,7 +29,6 @@
 			slobinding: stored.sloBinding ?: "REDIRECT",
 			logoutresponseurl: stored.logoutResponseURL ?: "",
 			signRequests: stored.signRequests ?: false,
-			encryptRequests: stored.encryptRequests ?: false,
 			signcertificate: stored.signCertificate ?: "",
 			encryptcertificate: stored.encryptCertificate ?: ""
 		};
@@ -56,11 +53,6 @@
 			<tr>
 				<th scope="row">Description</th>
 				<td><textarea name="description" class="large" style="height:50px;">#htmlEditFormat( v.description ?: '' )#</textarea></td>
-			</tr>
-			<tr>
-				<th scope="row">Refresh Interval</th>
-				<td><input type="text" name="refreshinterval" class="small" value="#htmlEditFormat( v.refreshinterval ?: '1,0,0,0' )#">
-					<div class="comment">Indicates how often the metadata must be refreshed. Takes the format &lt;days,hours,minutes,seconds&gt;</div></td>
 			</tr>
 			<tr>
 				<th scope="row">Type of Identity Provider Configuration</th>
@@ -130,7 +122,7 @@
 			<tr>
 				<th scope="row">Encrypt Certificate</th>
 				<td><textarea name="encryptcertificate" class="xlarge" style="height:90px;font-family:monospace;font-size:11px;">#htmlEditFormat( v.encryptcertificate ?: '' )#</textarea>
-					<div class="comment">Required when Encrypt Requests is enabled.</div></td>
+					<div class="comment">Encryption certificate of the IdP, kept with the configuration. The extension does not encrypt requests.</div></td>
 			</tr>
 		</tbody>
 		<!--- options for every type --->
@@ -144,10 +136,6 @@
 				<th scope="row">Sign Requests</th>
 				<td><input type="checkbox" class="checkbox" name="signrequests" value="true" #( v.signRequests ?: false ) ? 'checked' : ''#>
 					<cfif isNew><span class="comment">when importing metadata, unchecked uses the IdP's WantAuthnRequestsSigned</span></cfif></td>
-			</tr>
-			<tr>
-				<th scope="row">Encrypt Requests</th>
-				<td><input type="checkbox" class="checkbox" name="encryptrequests" value="true" #( v.encryptRequests ?: false ) ? 'checked' : ''#></td>
 			</tr>
 		</tbody>
 		<cfif !isNew && ( v.configtype ?: 'manual' ) != "manual" && !structKeyExists( req, "error" )>

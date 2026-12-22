@@ -9,6 +9,7 @@
 		v.signrequests = structKeyExists( req, "signrequests" );
 		v.wantassertionssigned = structKeyExists( req, "wantassertionssigned" );
 		v.logoutresponsesigned = structKeyExists( req, "logoutresponsesigned" );
+		v.signmetadata = structKeyExists( req, "signmetadata" );
 		hasPassword = false;
 	}
 	else {
@@ -30,6 +31,7 @@
 			signrequests: stored.signRequests ?: false,
 			wantassertionssigned: stored.wantAssertionsSigned ?: true,
 			logoutresponsesigned: stored.logoutResponseSigned ?: false,
+			signmetadata: stored.signMetadata ?: false,
 			signkeystorepath: stored.signKeystorePath ?: "",
 			signkeystorealias: stored.signKeystoreAlias ?: "",
 			requeststore: stored.requestStore ?: "default"
@@ -104,9 +106,15 @@
 				<td><input type="checkbox" class="checkbox" name="logoutresponsesigned" value="true" #checked( v.logoutresponsesigned )#></td>
 			</tr>
 			<tr>
+				<th scope="row">Sign Metadata</th>
+				<td><input type="checkbox" class="checkbox" name="signmetadata" value="true" #checked( v.signmetadata ?: false )#>
+					<span class="comment">sign the generated SP metadata XML</span></td>
+			</tr>
+			<tr>
 				<th scope="row">Signing Keystore Path</th>
 				<td><input type="text" name="signkeystorepath" class="xlarge" placeholder="/path/to/sp-keystore.p12" value="#htmlEditFormat( v.signkeystorepath ?: '' )#">
-					<div class="comment">Path on the server to a PKCS12 or JKS keystore. Required when requests or logout responses are signed.</div></td>
+					<div class="comment">Path on the server to a PKCS12 or JKS keystore. Required when requests, logout responses or the metadata are signed.
+						When set, its certificate is also published in the metadata for encrypted assertions.</div></td>
 			</tr>
 			<tr>
 				<th scope="row">Signing Keystore Password</th>

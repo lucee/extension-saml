@@ -21,6 +21,7 @@ component extends="lucee.admin.plugin.Plugin" {
 				signrequests: structKeyExists( r, "signrequests" ),
 				wantassertionssigned: structKeyExists( r, "wantassertionssigned" ),
 				logoutresponsesigned: structKeyExists( r, "logoutresponsesigned" ),
+				signmetadata: structKeyExists( r, "signmetadata" ),
 				signkeystorepath: r.signkeystorepath ?: "",
 				signkeystorealias: r.signkeystorealias ?: "",
 				requeststore: r.requeststore ?: "default"

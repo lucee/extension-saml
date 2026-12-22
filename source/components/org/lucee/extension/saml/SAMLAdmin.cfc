@@ -31,6 +31,9 @@ component accessors=false {
 	/**
 	 * Adds an identity provider. Define it by importing metadata (url, file or rawxml) or manually
 	 * (entityid + ssourl, ...). Values passed explicitly override values read from the metadata.
+	 *
+	 * refreshinterval and encryptrequests are stored for compatibility, they have no effect: the
+	 * metadata is refreshed with refreshIdpMetadata() and requests are not encrypted.
 	 */
 	public struct function addIdpMetadata(
 		required string alias,

@@ -11,8 +11,7 @@ component extends="lucee.admin.plugin.Plugin" {
 		try {
 			var args = {
 				alias: trim( r.name ?: "" ),
-				description: r.description ?: "",
-				refreshinterval: r.refreshinterval ?: "1,0,0,0"
+				description: r.description ?: ""
 			};
 			if ( !len( args.alias ) ) throw( message="Name is required" );
 
@@ -26,8 +25,11 @@ component extends="lucee.admin.plugin.Plugin" {
 					args.rawxml = r.rawxml;
 					break;
 				case "file":
-					if ( len( trim( r.metadatafile ?: "" ) ) && fileExists( r.metadatafile ) ) {
-						args.file = r.metadatafile;
+					// only a file uploaded with this form, never a path on the server named in the request
+					var uploaded = uploadedMetadata();
+					if ( len( uploaded ) ) {
+						args.rawxml = uploaded;
+						args.configtype = "file";
 					}
 					else if ( len( r.oldname ?: "" ) ) {
 						// editing without a new upload: re-use the stored metadata
@@ -50,11 +52,9 @@ component extends="lucee.admin.plugin.Plugin" {
 			// options available for every type
 			args.logoutresponseurl = r.logoutresponseurl ?: "";
 			args.signrequests = structKeyExists( r, "signrequests" );
-			args.encryptrequests = structKeyExists( r, "encryptrequests" );
 			if ( ( r.configtype ?: "url" ) != "manual" && !len( r.oldname ?: "" ) ) {
 				// first import: an unchecked option keeps the value from the metadata (e.g. WantAuthnRequestsSigned)
 				if ( !args.signrequests ) structDelete( args, "signrequests" );
-				if ( !args.encryptrequests ) structDelete( args, "encryptrequests" );
 			}
 
 			if ( len( r.oldname ?: "" ) ) {
@@ -69,6 +69,25 @@ component extends="lucee.admin.plugin.Plugin" {
 		catch ( any e ) {
 			r.error = e.message;
 			return "edit";
+		}
+	}
+
+	/**
+	 * content of the metadata file uploaded in the form field [metadatafile], "" if no file was chosen
+	 */
+	private string function uploadedMetadata() {
+		if ( !len( form.metadatafile ?: "" ) ) return "";
+		var dir = getTempDirectory() & "lucee-saml-upload-" & createUUID();
+		directoryCreate( dir );
+		try {
+			var up = fileUpload( dir, "metadatafile", "", "makeunique" );
+			if ( !( up.fileWasSaved ?: false ) ) return "";
+			var path = up.serverDirectory & "/" & up.serverFile;
+			if ( getFileInfo( path ).size > 1024 * 1024 ) throw( message="the metadata XML file is larger than 1 MB" );
+			return fileRead( path, "utf-8" );
+		}
+		finally {
+			directoryDelete( dir, true );
 		}
 	}
 

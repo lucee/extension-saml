@@ -70,6 +70,14 @@ public final class SignatureUtil {
 	 * as required by the SAML schema
 	 */
 	public static void signEnveloped(Element root, Element issuer, SigningKey key) throws Exception {
+		signEnvelopedBefore(root, issuer.getNextSibling(), key);
+	}
+
+	/**
+	 * like {@link #signEnveloped(Element, Element, SigningKey)}, the signature is inserted before
+	 * [next] (null: as last child), e.g. the first child for metadata
+	 */
+	public static void signEnvelopedBefore(Element root, Node next, SigningKey key) throws Exception {
 		XMLSignatureFactory fac = XMLSignatureFactory.getInstance("DOM");
 		Reference ref = fac.newReference("#" + root.getAttribute("ID"), fac.newDigestMethod(DigestMethod.SHA256, null),
 				List.of(fac.newTransform(Transform.ENVELOPED, (TransformParameterSpec) null), fac.newTransform(CanonicalizationMethod.EXCLUSIVE, (TransformParameterSpec) null)),
@@ -82,7 +90,7 @@ public final class SignatureUtil {
 			KeyInfoFactory kif = fac.getKeyInfoFactory();
 			ki = kif.newKeyInfo(Collections.singletonList(kif.newX509Data(Collections.singletonList(key.certificate))));
 		}
-		DOMSignContext ctx = new DOMSignContext(key.privateKey, root, issuer.getNextSibling());
+		DOMSignContext ctx = next == null ? new DOMSignContext(key.privateKey, root) : new DOMSignContext(key.privateKey, root, next);
 		ctx.setDefaultNamespacePrefix("ds");
 		fac.newXMLSignature(si, ki).sign(ctx);
 	}

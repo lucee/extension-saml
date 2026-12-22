@@ -12,8 +12,9 @@ component {
 			sp( { name: "md-noslo", sloURL: "" } ),
 			sp( { name: "md-signrequests", signRequests: true, signkeystorepath: keystore, signkeystorepassword: "changeit", signkeystorealias: "testsp" } ),
 			sp( { name: "md-logoutsigned", logoutResponseSigned: true, signkeystorepath: keystore, signkeystorepassword: "changeit", signkeystorealias: "testsp" } ),
-			// keystore configured, but nothing is signed: no certificate is advertised
+			// keystore configured, but nothing is signed: only the encryption certificate is advertised
 			sp( { name: "md-keystore-only", signkeystorepath: keystore, signkeystorepassword: "changeit", signkeystorealias: "testsp" } ),
+			sp( { name: "md-signmetadata", signMetadata: true, signkeystorepath: keystore, signkeystorepassword: "changeit", signkeystorealias: "testsp" } ),
 			sp( { name: "md-badpassword", signRequests: true, signkeystorepath: keystore, signkeystorepassword: "secret-wrong-pw", signkeystorealias: "testsp" } ),
 			sp( { name: "md-badalias", signRequests: true, signkeystorepath: keystore, signkeystorepassword: "changeit", signkeystorealias: "no-such-alias" } )
 		]
