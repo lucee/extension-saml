@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project default="clean" basedir="." name="saml-extension">
+	<description>Build SAML Extension</description>
+
+	<property name="srcImg" location="source/images"/>
+	<property name="srcFld" location="source/fld"/>
+	<property name="temp" location="temp"/>
+	<property name="dist"  location="target"/>
+
+	<!-- mvn is a .cmd script on Windows -->
+	<condition property="mvn.executable" value="mvn.cmd" else="mvn">
+		<os family="windows"/>
+	</condition>
+
+	<target name="init">
+		<tstamp/>
+		<delete dir="${temp}"/>
+		<delete dir="${dist}"/>
+		<mkdir dir="${temp}"/>
+		<mkdir dir="${dist}/"/>
+	</target>
+
+	<target name="maven-build" depends="init">
+		<condition property="is.deploy" value="true" else="false">
+			<equals arg1="${maven.goal}" arg2="deploy"/>
+		</condition>
+
+		<condition property="artifact.exists">
+			<and>
+				<equals arg1="${is.deploy}" arg2="true"/>
+				<http url="https://repo1.maven.org/maven2/${mvnGroupPath}/${mvnArtifactId}/${bundleversion}/${mvnArtifactId}-${bundleversion}.pom"/>
+			</and>
+		</condition>
+
+		<condition property="effective.goal" value="install" else="${maven.goal}">
+			<equals arg1="${artifact.exists}" arg2="true"/>
+		</condition>
+
+		<echo>goal:${maven.goal}</echo>
+		<echo>effective.goal:${effective.goal}</echo>
+		<echo>performRelease:${is.deploy}</echo>
+		<echo>groupId:${mvnGroupId}</echo>
+		<echo>groupPath:${mvnGroupPath}</echo>
+		<echo>artifactId:${mvnArtifactId}</echo>
+		<echo>bundleversion:${bundleversion}</echo>
+
+		<!-- compiles source/java against the Lucee version the extension requires (provided dependency) -->
+		<exec dir="source/java" executable="${mvn.executable}" failonerror="true">
+			<arg value="clean"/>
+			<arg value="${effective.goal}"/>
+			<arg value="-Drevision=${bundleversion}"/>
+			<arg value="-Dlucee.version=${luceeCoreVersion}"/>
+			<arg value="-Dbundlename=${bundlename}"/>
+			<arg value="-DperformRelease=${is.deploy}"/>
+			<arg value="-e"/>
+			<arg value="--settings"/>
+			<arg value="maven-settings.xml"/>
+			<arg value="-Dmaven.username=${maven.username}"/>
+			<arg value="-Dmaven.password=${maven.password}"/>
+			<arg value="-Dgpg.passphrase=${gpg.passphrase}"/>
+		</exec>
+
+		<!-- runtime dependencies (none today: everything the extension uses comes with Java or Lucee) -->
+		<exec dir="source/java" executable="${mvn.executable}" failonerror="true">
+			<arg value="-DoutputDirectory=${temp}/dependency"/>
+			<arg value="-Dmdep.copyPom=true"/>
+			<arg value="-Dmdep.useRepositoryLayout=true"/>
+			<arg value="-DexcludeScope=provided"/>
+			<arg value="-Drevision=${bundleversion}"/>
+			<arg value="-Dlucee.version=${luceeCoreVersion}"/>
+			<arg value="dependency:copy-dependencies"/>
+		</exec>
+		<mkdir dir="${temp}/dependency"/>
+	</target>
+
+	<target name="copy-dependencies" depends="maven-build">
+		<!-- the extension classes: an OSGi bundle, the functions (function.fld) and components load them by bundle name -->
+		<copy file="source/java/target/${mvnArtifactId}-${bundleversion}.jar" tofile="${dist}/extension/jars/${bundlename}-${bundleversion}.jar"/>
+
+		<!-- runtime dependencies in Maven layout, extracted by Lucee into its local Maven repository -->
+		<copy todir="${dist}/extension/maven" failonerror="false">
+			<fileset dir="${temp}/dependency">
+				<include name="**/*.jar"/>
+				<include name="**/*.pom"/>
+			</fileset>
+		</copy>
+	</target>
+
+	<target name="createManifest" depends="copy-dependencies" description="create MANIFEST.MF file" >
+		<tstamp>
+			<format property="NOW" pattern="yyyy-MM-dd HH:mm:ss" />
+		</tstamp>
+		<echo file="${dist}/extension/META-INF/MANIFEST.MF">Manifest-Version: 1.0
+Built-Date: ${NOW}
+version: "${bundleversion}"
+id: "${id}"
+groupId: "${groupId}"
+artifactId: "${artifactId}"
+name: "${label}"
+description: "${description}"
+lucee-core-version: "${luceeCoreVersion}"
+release-type: ${releaseType}
+start-bundles: false
+</echo>
+	</target>
+
+	<target name="dist" depends="createManifest" description="generate the distribution" >
+
+		<copy todir="${dist}/extension/META-INF">
+			<fileset dir="${srcImg}/">
+				<include name="logo.png"/>
+			</fileset>
+		</copy>
+
+		<!-- function library descriptor -->
+		<copy file="${srcFld}/function.fld" tofile="${dist}/extension/flds/samlfunction.fld" />
+		<replaceregexp file="${dist}/extension/flds/samlfunction.fld" match="\{bundle-name\}" replace="${bundlename}" byline="true"/>
+		<replaceregexp file="${dist}/extension/flds/samlfunction.fld" match="\{bundle-version\}" replace="${bundleversion}" byline="true"/>
+
+		<!-- admin API component (org.lucee.extension.saml.SAMLAdmin) -->
+		<copy todir="${dist}/extension/components">
+			<fileset dir="source/components">
+				<include name="**/*.cfc"/>
+			</fileset>
+		</copy>
+
+		<!-- Lucee Administrator plugins: Security > IDP Configuration / SP Configuration -->
+		<copy todir="${dist}/extension/plugins">
+			<fileset dir="source/plugins">
+				<include name="**/*"/>
+			</fileset>
+		</copy>
+
+		<zip destfile="${dist}/${filename}-${bundleversion}.lex">
+			<zipfileset dir="${dist}/extension"/>
+		</zip>
+	</target>
+
+	<target name="clean" depends="dist" description="clean up" >
+		<delete dir="${temp}"/>
+	</target>
+
+</project>

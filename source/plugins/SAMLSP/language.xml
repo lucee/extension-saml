@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<languages action="security">
+	<language key="en">
+		<group>Security</group>
+		<title>SP Configuration</title>
+		<description>SAML service providers (SP), the applications on this server that authenticate users with an identity provider. An SP with the same name defined in an Application.cfc (this.security.samlsettings.sp) takes precedence.</description>
+	</language>
+</languages>
